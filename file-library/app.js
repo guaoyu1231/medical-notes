@@ -1,4 +1,5 @@
 import * as api from "./api.js";
+import { previewPages, supportsPreview } from "./preview.js";
 
 const noteRoutes = new Set(["note", "node", "catalog", "updates", "search", "about"]);
 const studyRoutes = new Set(["read", "map", "tasks", "quiz", "result", "book"]);
@@ -20,7 +21,10 @@ function start() {
   const loginForm = byId("login-form"), uploadForm = byId("upload-form");
   const categoryForm = byId("category-form"), moveForm = byId("move-form");
   const uploadButton = byId("upload"), logoutButton = byId("logout"), newCategory = byId("new-category");
-  const closeButton = byId("close-dialog");
+  const closeButton = byId("close-dialog"), previewForm = byId("preview-form");
+  const viewer = byId("preview-dialog"), previewImage = byId("preview-image");
+  const previous = byId("previous-page"), nextPage = byId("next-page");
+  let viewedFile, previewPage, previewSequence = 0;
   const defaultCategories = ["内科学", "妇科学", "儿科学", "其他"].map((name, i) => ({ id:"default-" + i, name }));
   const mimes = {
     pdf:"application/pdf", doc:"application/msword", docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -77,43 +81,92 @@ function start() {
       return;
     }
     const label = el("div", "", "file-row header");
-    label.append(el("span", "文件名"), el("span", "格式"), el("span", "上传日期"), el("span", admin ? "操作" : ""));
+    label.append(el("span", "文件名"), el("span", "格式"), el("span", "上传日期"), el("span", "操作"));
     fileList.replaceChildren(label, ...visible.map(fileRow));
   }
 
   function fileRow(file) {
     const row = el("div", "", "file-row");
-    const download = el("a", file.original_name);
-    download.href = "#download";
-    download.addEventListener("click", async event => {
-      event.preventDefault();
-      if (download.getAttribute("aria-busy") === "true") return;
-      download.setAttribute("aria-busy", "true");
-      notice.textContent = "";
-      try {
-        const link = el("a");
-        link.href = await api.downloadLink(file);
-        link.download = file.original_name;
-        document.body.append(link);
-        link.click();
-        link.remove();
-      } catch {
-        notice.textContent = "下载失败，请再次点击文件名。";
-      } finally {
-        download.removeAttribute("aria-busy");
-      }
-    });
+    const title = el("span", file.original_name, "file-name");
     const date = el("time", names.format(new Date(file.uploaded_at)));
     date.dateTime = file.uploaded_at;
-    row.append(download, el("small", extension(file.original_name)?.toUpperCase()), date);
-    if (admin) row.append(button("改分类", () => {
-      movingFile = file;
-      fillCategories(moveForm.elements.category, file.category_id);
-      show(moveForm, "修改分类");
-      byId("move-filename").textContent = file.original_name;
-    }));
+    const actions = el("div", "", "file-actions");
+    if (file.preview_count) actions.append(button("查看", () => openPreview(file)));
+    else actions.append(el("small", "暂无预览"));
+    if (admin) {
+      const download = button("下载原件", async () => {
+        download.disabled = true;
+        notice.textContent = "";
+        try {
+          const link = el("a");
+          link.href = await api.downloadLink(file);
+          link.download = file.original_name;
+          document.body.append(link);
+          link.click();
+          link.remove();
+        } catch {
+          notice.textContent = "下载失败，请确认已登录后重试。";
+        } finally {
+          download.disabled = false;
+        }
+      });
+      actions.append(download,button("改分类", () => {
+        movingFile = file;
+        fillCategories(moveForm.elements.category, file.category_id);
+        show(moveForm,"修改分类");
+        byId("move-filename").textContent = file.original_name;
+      }));
+      if (!file.preview_count) actions.append(button("补预览", () => {
+        movingFile = file;
+        previewForm.reset();
+        show(previewForm,"添加在线预览");
+      }));
+    }
+    row.append(title,el("small",extension(file.original_name)?.toUpperCase()),date,actions);
     return row;
   }
+
+  function openPreview(file) {
+    viewedFile = file;
+    previewPage = 1;
+    byId("preview-title").textContent = file.original_name;
+    viewer.showModal();
+    loadPreview();
+  }
+
+  async function loadPreview() {
+    const sequence = ++previewSequence;
+    const status = byId("preview-status");
+    previewImage.hidden = true;
+    viewer.scrollTop = 0;
+    status.textContent = "正在加载预览…";
+    previous.disabled = previewPage === 1;
+    nextPage.disabled = previewPage === viewedFile.preview_count;
+    byId("page-counter").textContent = previewPage + " / " + viewedFile.preview_count;
+    try {
+      const src = await api.previewLink(viewedFile,previewPage);
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      if (sequence !== previewSequence) return;
+      previewImage.src = src;
+      previewImage.alt = viewedFile.original_name + "，第 " + previewPage + " 页";
+      previewImage.hidden = false;
+      status.textContent = "";
+    } catch {
+      if (sequence !== previewSequence) return;
+      status.replaceChildren(el("span","预览加载失败。"),button("重试",loadPreview));
+    }
+  }
+
+  previous.addEventListener("click",() => { previewPage--; loadPreview(); });
+  nextPage.addEventListener("click",() => { previewPage++; loadPreview(); });
+  byId("close-preview").addEventListener("click",() => viewer.close());
+  viewer.addEventListener("close",() => {
+    previewSequence++;
+    previewImage.hidden = true;
+    previewImage.removeAttribute("src");
+  });
 
   async function load() {
     if (!api.configured) {
@@ -220,7 +273,40 @@ function start() {
     }, error => error.status === 400 || error.status === 403 ? "登录失败，请核对管理员邮箱和密码。" : "登录服务暂时不可用，请重试。");
   });
 
-  fileInput.addEventListener("change", () => { draft = null; formStatus.textContent = ""; });
+  fileInput.addEventListener("change", () => {
+    draft = null;
+    const selected = fileInput.files[0];
+    byId("preview-source").hidden = !selected || supportsPreview(extension(selected.name));
+    uploadForm.elements.preview.value = "";
+    formStatus.textContent = "";
+  });
+
+  function invalidPreview(file) {
+    return file && (extension(file.name) !== "pdf" || !file.size || file.size > 25000000);
+  }
+
+  async function generatePreview(key,file,ext) {
+    formStatus.textContent = "正在生成在线预览…";
+    await api.savePreview(key,previewPages(file,ext),page => {
+      formStatus.textContent = "正在上传预览第 " + page + " 页…";
+    });
+  }
+
+  previewForm.addEventListener("submit",event => {
+    event.preventDefault();
+    const file = previewForm.elements.preview.files[0];
+    if (!file || invalidPreview(file)) {
+      formStatus.textContent = "请选择 25 MB 以内的 PDF 文件。";
+      return;
+    }
+    submit(previewForm,"正在生成在线预览…",async () => {
+      await generatePreview(movingFile.object_key,file,"pdf");
+      previewForm.reset();
+      dialog.close();
+      notice.textContent = "在线预览已发布。";
+      await load();
+    },() => "预览生成失败，请检查 PDF 后重试。",() => show(previewForm,"添加在线预览"));
+  });
   uploadForm.addEventListener("submit", event => {
     event.preventDefault();
     const file = fileInput.files[0], categoryId = uploadForm.elements.category.value;
@@ -234,16 +320,24 @@ function start() {
       formStatus.textContent = "请选择大小介于 1 字节和 25 MB 之间的文件。";
       return;
     }
+    const supplement = uploadForm.elements.preview.files[0];
+    if (invalidPreview(supplement)) {
+      formStatus.textContent = "请选择 25 MB 以内的 PDF 作为预览。";
+      return;
+    }
+    const source = supportsPreview(ext) ? file : supplement;
     draft ??= { file, key:crypto.randomUUID() + "." + ext, mime:mimes[ext], attempted:false };
-    submit(uploadForm, "正在上传并公开…", async () => {
+    submit(uploadForm, "正在上传文件…", async () => {
       await api.uploadFile(draft, categoryId);
+      if (source) await generatePreview(draft.key,source,source===file ? ext : "pdf");
       draft = null;
       uploadForm.reset();
+      byId("preview-source").hidden = true;
       category = categoryId;
       dialog.close();
-      notice.textContent = "文件已公开。";
+      notice.textContent = source ? "文件已上传，访客可在线查看。" : "文件已上传。你可以稍后补预览。";
       await load();
-    }, error => error.status === 413 ? "文件超过存储限制。" : "上传未完成。已保留所选文件和分类，可以重试。", () => show(uploadForm, "上传文件"));
+    }, error => error.status === 413 ? "文件超过存储限制。" : "上传或预览生成未完成。已保留所选文件和分类，可以重试。", () => show(uploadForm, "上传文件"));
   });
 
   categoryForm.addEventListener("submit", event => {

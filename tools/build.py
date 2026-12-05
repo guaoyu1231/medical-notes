@@ -138,7 +138,7 @@ def build(out):
         "learning/entry.js", "learning/app.js", "learning/model.js", "learning/ui.css",
         *(f"learning/data/{key}.json" for key in ("nodes", "contents", "questions", "tasks")),
     }
-    library_files = {f"file-library/{name}" for name in ("app.js", "api.js", "config.js", "style.css")}
+    library_files = {f"file-library/{name}" for name in ("app.js", "api.js", "config.js", "style.css", "preview.js")}
     pages = {"index.html", "workbench.html", "library.html", "styles/site.css", "scripts/app.js"}
     for name in sorted(assets | learning_files | library_files | pages):
         src = ROOT / name

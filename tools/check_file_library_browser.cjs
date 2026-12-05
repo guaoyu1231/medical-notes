@@ -19,6 +19,8 @@ const server = http.createServer((req,res) => {
 const categories = ["内科学","妇科学","儿科学","其他"].map((name,index)=>({ id:String(index+1),name }));
 const files = [], objects = new Set();
 let failedOnce = false, uploadCount = 0;
+const previews = new Set();
+const fixtureImage = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==","base64");
 async function mock(route) {
   const req = route.request(), url = new URL(req.url());
   const resource = url.pathname.split("/").at(-1), method = req.method();
@@ -35,9 +37,11 @@ async function mock(route) {
   if (resource === "file_categories" && method === "GET") return json(categories.slice(offset));
   if (resource === "study_files" && method === "GET") return json(files.slice(offset));
   if (url.pathname.startsWith("/storage/v1/object/sign/") && method === "POST") {
-    return json({ signedURL:"/object/sign/study-files/"+resource+"?token=fixture" });
+    if (url.pathname.includes("/study-files/") && !owner) return json({},403);
+    return json({ signedURL:url.pathname.slice("/storage/v1".length)+"?token=fixture" });
   }
   if (url.pathname.startsWith("/storage/v1/object/sign/") && method === "GET") {
+    if (url.pathname.includes("/study-previews/")) return route.fulfill({ headers:{...headers,"content-type":"image/png"},body:fixtureImage });
     const file = files.find(f=>f.object_key===resource);
     return route.fulfill({ headers:{ ...headers, "Content-Disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(file.original_name) }, body:"download fixture" });
   }
@@ -56,6 +60,17 @@ async function mock(route) {
     if (!files.some(file=>file.object_key===p_key)) files.push({object_key:p_key, original_name:p_name, category_id:p_category, uploaded_at:new Date().toISOString()});
     return json(null);
   }
+  if (resource === "publish_study_preview") {
+    const {p_key,p_count}=req.postDataJSON();
+    for(let i=1;i<=p_count;i++) assert(previews.has(p_key+"/"+i+".webp"));
+    files.find(file=>file.object_key===p_key).preview_count=p_count;
+    return json(null);
+  }
+  if (url.pathname.startsWith("/storage/v1/object/study-previews/")) {
+    assert.equal(req.headers()["x-upsert"],"true");
+    previews.add(url.pathname.split("/").slice(-2).join("/"));
+    return json({});
+  }
   if (url.pathname.startsWith("/storage/v1/object/study-files/")) {
     uploadCount++;
     assert.match(req.headers()["content-type"],/^multipart\/form-data; boundary=/);
@@ -65,6 +80,26 @@ async function mock(route) {
   }
   throw Error("Unexpected request " + method + " " + url);
 }
+function smallPdf() {
+  const stream = "0 0 1 rg 25 30 160 50 re f\n";
+  const contents = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R >>",
+    "<< /Length "+stream.length+" >>\nstream\n"+stream+"endstream"
+  ];
+  let content="%PDF-1.4\n";
+  const offsets=contents.map((source,index)=>{
+    const offset=content.length;
+    content+=(index+1)+" 0 obj\n"+source+"\nendobj\n";
+    return offset;
+  });
+  const xref=content.length;
+  content+="xref\n0 5\n0000000000 65535 f \n"+offsets.map(offset=>String(offset).padStart(10,"0")+" 00000 n \n").join("");
+  content+="trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";
+  return Buffer.from(content);
+}
+
 async function check(browser,url) {
   const desktop = await browser.newPage({ viewport:{width:1280,height:800} });
   desktop.setDefaultTimeout(8000);
@@ -80,17 +115,19 @@ async function check(browser,url) {
   await desktop.getByRole("button",{name:"登录",exact:true}).click();
   const upload=desktop.locator("#upload-form");
   await upload.getByLabel("文件",{exact:true}).setInputFiles({ name:"太大.pdf", mimeType:"application/pdf", buffer:Buffer.alloc(25000001) });
-  await upload.getByRole("button",{name:"上传并公开"}).click();
+  await upload.getByRole("button",{name:"确认上传"}).click();
   await desktop.getByText("请选择大小介于 1 字节和 25 MB 之间的文件。").waitFor();
   assert.equal(uploadCount,0);
-  await upload.getByLabel("文件",{exact:true}).setInputFiles({ name:"糖尿病笔记.pdf", mimeType:"application/pdf", buffer:Buffer.from("%PDF-1.4\n%%EOF") });
+  await upload.getByLabel("文件",{exact:true}).setInputFiles({ name:"糖尿病笔记.txt", mimeType:"text/plain", buffer:Buffer.from(("测试预览\n").repeat(41)) });
   await upload.getByLabel("分类",{exact:true}).selectOption("1");
-  await upload.getByRole("button",{name:"上传并公开"}).click();
+  await upload.getByRole("button",{name:"确认上传"}).click();
   await desktop.getByText(/已保留所选文件/).waitFor();
   assert.equal(await upload.getByLabel("分类",{exact:true}).inputValue(),"1");
-  assert.match(await upload.getByLabel("文件",{exact:true}).inputValue(),/糖尿病笔记\.pdf$/);
-  await upload.getByRole("button",{name:"上传并公开"}).click();
-  await desktop.getByRole("link",{name:"糖尿病笔记.pdf"}).waitFor();
+  assert.match(await upload.getByLabel("文件",{exact:true}).inputValue(),/糖尿病笔记\.txt$/);
+  await upload.getByRole("button",{name:"确认上传"}).click();
+  await desktop.getByText("糖尿病笔记.txt",{exact:true}).waitFor();
+  const [download] = await Promise.all([desktop.waitForEvent("download"),desktop.getByRole("button",{name:"下载原件"}).click()]);
+  assert.equal(download.suggestedFilename(),"糖尿病笔记.txt");
   assert.equal(uploadCount,1);
   await desktop.getByRole("button",{name:"新建分类"}).click();
   await desktop.getByLabel("分类名称").fill("复习");
@@ -109,9 +146,14 @@ async function check(browser,url) {
   await mobile.goto(url);
   assert.equal(await mobile.locator("#new-category").isVisible(),false);
   assert.equal(await mobile.getByRole("button",{name:"改分类"}).count(),0);
-  await mobile.getByRole("link",{name:"糖尿病笔记.pdf"}).waitFor();
-  const [download] = await Promise.all([mobile.waitForEvent("download"),mobile.getByRole("link",{name:"糖尿病笔记.pdf"}).click()]);
-  assert.equal(download.suggestedFilename(),"糖尿病笔记.pdf");
+  await mobile.getByText("糖尿病笔记.txt",{exact:true}).waitFor();
+  assert.equal(await mobile.getByRole("button",{name:"下载原件"}).count(),0);
+  await mobile.getByRole("button",{name:"查看",exact:true}).click();
+  await mobile.locator("#preview-image").waitFor();
+  assert.match(await mobile.locator("#preview-image").getAttribute("src"),/\/study-previews\//);
+  await mobile.getByRole("button",{name:"下一页"}).click();
+  await mobile.getByAltText("糖尿病笔记.txt，第 2 页").waitFor();
+  await mobile.locator("#close-preview").click();
   await mobile.locator("#upload").click();
   await mobile.getByLabel("管理员邮箱").fill("guest@example.invalid");
   await mobile.getByLabel("密码",{exact:true}).fill("test-sign-in");
@@ -122,13 +164,15 @@ async function check(browser,url) {
   await mobile.getByRole("button",{name:"登录",exact:true}).click();
   const mobileUpload=mobile.locator("#upload-form");
   await mobileUpload.getByLabel("文件",{exact:true}).setInputFiles({ name:"妇科学笔记.docx", mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer:Buffer.from("PK") });
+  await mobileUpload.getByLabel("供访客查看的 PDF",{exact:true}).setInputFiles({name:"预览.pdf",mimeType:"application/pdf",buffer:smallPdf()});
   await mobileUpload.getByLabel("分类",{exact:true}).selectOption("2");
-  await mobileUpload.getByRole("button",{name:"上传并公开"}).click();
-  await mobile.getByRole("link",{name:"妇科学笔记.docx"}).waitFor();
+  await mobileUpload.getByRole("button",{name:"确认上传"}).click();
+  await mobile.getByText("妇科学笔记.docx",{exact:true}).waitFor({timeout:25000});
+  assert.equal(files.find(f=>f.original_name==="妇科学笔记.docx").preview_count,1);
   assert(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   if (process.env.LIBRARY_SCREENSHOT) {
     await desktop.reload();
-    await desktop.getByRole("link",{name:"妇科学笔记.docx"}).waitFor();
+    await desktop.getByText("妇科学笔记.docx",{exact:true}).waitFor();
     await desktop.screenshot({path:process.env.LIBRARY_SCREENSHOT});
     await mobile.screenshot({path:process.env.LIBRARY_SCREENSHOT.replace(/\.png$/, "-mobile.png")});
   }
@@ -147,6 +191,6 @@ async function check(browser,url) {
   const browser=await chromium.launch({executablePath:process.env.LAB_BROWSER||undefined});
   try {
     await check(browser,"http://127.0.0.1:"+server.address().port+"/medical-notes/");
-    console.log("PASS desktop/mobile file library, public download, owner sign-in, retry, limits, categories and old links.");
+    console.log("PASS desktop/mobile file library, visitor image preview, owner-only download, owner sign-in, retry, limits, categories and old links.");
   } finally { await browser.close(); server.close(); }
 })().catch(e=>{ console.error(e); server.close(); process.exitCode=1; });

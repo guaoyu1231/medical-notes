@@ -38,7 +38,8 @@ button:disabled {opacity:.6;cursor:default}
 #files {background:white;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .file-row {display:grid;grid-template-columns:minmax(0,1fr) 4.2rem 7rem minmax(5rem,auto);gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
 .file-row:last-child {border:0}
-.file-row a {font-weight:600;overflow-wrap:anywhere}
+.file-row .file-name {font-weight:600;overflow-wrap:anywhere}
+.file-actions {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .file-row small,.file-row time {color:var(--muted);font-size:.84rem}
 .file-row time {font-variant-numeric:tabular-nums}
 .file-row button {font-size:.83rem}
@@ -63,7 +64,14 @@ form button {justify-self:end}
   .list-head {padding-bottom:12px}
   .file-row.header {display:none}
   .file-row {grid-template-columns:auto 1fr auto;row-gap:2px;padding:12px}
-  .file-row a {grid-column:1 / -1;min-height:28px}
-  .file-row button {grid-column:3}
+  .file-row .file-name,.file-actions {grid-column:1 / -1;min-height:28px}
   button,input,select {min-height:44px}
 }
+
+#preview-dialog {width:min(900px,calc(100% - 18px));max-height:92dvh}
+#preview-title {overflow-wrap:anywhere}
+.preview-controls {display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:12px}
+#preview-image {display:block;max-width:100%;height:auto;margin:auto;border:1px solid var(--line)}
+#preview-status:not(:empty) {padding:12px 0}
+#preview-status button {margin-inline-start:8px}
+#preview-source .hint {margin-top:4px}

@@ -20,8 +20,8 @@ function saveSession(value) {
   }
 }
 
-async function send(path, { token, method = "GET", data, body } = {}) {
-  const headers = { apikey: publishableKey };
+async function send(path, { token, method = "GET", data, body, extraHeaders } = {}) {
+  const headers = { apikey: publishableKey, ...extraHeaders };
   if (token) headers.Authorization = "Bearer " + token;
   if (data !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -103,7 +103,7 @@ async function rows(path) {
 }
 
 export const listCategories = () => rows("file_categories?select=id,name&order=created_at,id");
-export const listFiles = () => rows("study_files?select=object_key,original_name,category_id,uploaded_at&order=uploaded_at.desc,object_key");
+export const listFiles = () => rows("study_files?select=object_key,original_name,category_id,uploaded_at,preview_count&order=uploaded_at.desc,object_key");
 export const addCategory = name => ownerRequest("/rest/v1/file_categories", { method:"POST", data:{ name } });
 export const moveFile = (key, categoryId) => ownerRequest("/rest/v1/study_files?object_key=eq." + encodeURIComponent(key), {
   method:"PATCH", data:{ category_id:categoryId }
@@ -128,12 +128,37 @@ export async function uploadFile(draft, categoryId) {
   await publish();
 }
 
-export async function downloadLink(file) {
-  const result = await send("/storage/v1/object/sign/study-files/" + encodeURIComponent(file.object_key), {
+async function signedLink(bucket, key, owner = false) {
+  const request = owner ? ownerRequest : send;
+  const route = "/object/sign/" + bucket + "/";
+  const result = await request("/storage/v1" + route + key.split("/").map(encodeURIComponent).join("/"), {
     method:"POST", data:{ expiresIn:90 }
   });
-  if (!result?.signedURL?.startsWith("/object/sign/study-files/")) throw Error("Missing signed URL");
-  const url = new URL("/storage/v1" + result.signedURL, projectUrl);
-  url.searchParams.set("download", file.original_name);
+  if (!result?.signedURL?.startsWith(route)) throw Error("Missing signed URL");
+  return new URL("/storage/v1" + result.signedURL, projectUrl);
+}
+
+export async function downloadLink(file) {
+  const url = await signedLink("study-files",file.object_key,true);
+  url.searchParams.set("download",file.original_name);
   return url.href;
+}
+
+export const previewLink = async (file,page) => (await signedLink("study-previews",file.object_key+"/"+page+".webp")).href;
+
+export async function savePreview(key, pages, progress) {
+  let count = 0;
+  for await (const image of pages) {
+    const name = ++count + ".webp";
+    const body = new FormData();
+    body.append("",image,name);
+    progress?.(count);
+    await ownerRequest("/storage/v1/object/study-previews/"+key+"/"+name,{
+      method:"POST", body, extraHeaders:{"x-upsert":"true"}
+    });
+  }
+  if (!count) throw Error("预览没有可显示的页面。");
+  await ownerRequest("/rest/v1/rpc/publish_study_preview",{
+    method:"POST", data:{p_key:key,p_count:count}
+  });
 }

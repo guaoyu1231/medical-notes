@@ -49,14 +49,21 @@ async function check() {
   assert.equal((await db.query("select * from study_files")).rows.length, 1);
   await db.exec("insert into file_categories(name) values ('复习')");
   await db.exec("update study_files set category_id=(select id from file_categories where name='复习')");
+  await assert.rejects(db.exec(`select publish_study_preview('${key}',1)`), {code:"P0002"});
+  await db.exec(`insert into storage.objects values ('study-previews','${key}/1.webp','{}')`);
+  assert.equal((await db.query("select count(*) from storage.objects")).rows[0].count,2);
   await db.exec("set role anon");
-  assert.equal((await db.query("select * from storage.objects")).rows.length, 1);
+  assert.deepEqual((await db.query("select name from storage.objects")).rows,[]);
+  await db.exec("set role authenticated");
+  await db.exec(`select publish_study_preview('${key}',1)`);
+  await db.exec("set role anon");
+  assert.deepEqual((await db.query("select name from storage.objects")).rows,[{name:key+"/1.webp"}]);
   assert.equal((await db.query("select original_name from study_files")).rows[0].original_name, "汉字.pdf");
   await assert.rejects(db.exec("update study_files set category_id=category_id"), { code:"42501" });
   await db.exec("set role authenticated; select set_config('request.jwt.claim.sub','',false)");
   const rows = await db.query(`update study_files set category_id='${categoryId}' returning *`);
   assert.equal(rows.rows.length, 0);
   await db.close();
-  console.log("PASS PostgreSQL schema, owner-only writes, unpublished storage, public download policy, and idempotent publication.");
+  console.log("PASS PostgreSQL schema, owner-only writes, unpublished storage, private originals and public preview policy, and idempotent publication.");
 }
 check().catch(error => { console.error(error); process.exitCode = 1; });
