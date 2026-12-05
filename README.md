@@ -4,6 +4,26 @@
 
 医学手记按学科、系统和章节组织笔记。首版含 3 门学科、4 篇原创示例、1 道关联练习。所有示例均有标记，笔记末尾附参考阅读；心电图为原创波形示意。
 
+## 文件库
+
+访问首页，选择分类即可查阅和下载文件。管理员从右上角登录，选择一份文件及分类，点击「上传并公开」。管理状态下也可创建分类、修改单个文件的分类。文件保存到 Supabase，提交成功后立即出现在目录中。
+
+### 初始化上传服务
+
+1. 在 Supabase 项目的 SQL Editor 执行 `file-library/schema.sql` 一次。
+2. 在 Authentication 中关闭自助注册，保留 Email 登录。在 Users 中创建并确认唯一管理员账号，复制其用户 UUID。用 SQL Editor 把该用户加入管理员表，将下行中的占位 UUID 替换为该用户 UUID。
+
+   ```sql
+   insert into private.file_library_admin (singleton, user_id)
+   values (true, '00000000-0000-0000-0000-000000000000')
+   on conflict (singleton) do update set user_id = excluded.user_id;
+   ```
+
+3. 在 `file-library/config.js` 填入项目的 `https://…supabase.co` 地址和 `sb_publishable_…` 公共密钥。提交站点触发 GitHub Pages 部署。管理员密码和服务端密钥留在 Supabase。
+4. 从网站登录，选分类上传文件。从无痕窗口下载同一文件，确认分类正确。
+
+原有笔记和糖尿病学习页面仍分别通过 `library.html` 和 `workbench.html` 提供，早先分享的哈希链接会自动跳转。
+
 ## 在网页上新增一篇笔记
 
 1. 在仓库打开 `notes/heart.html`，点击文件工具栏里的复制原文按钮，复制整份示例。

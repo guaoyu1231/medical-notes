@@ -138,7 +138,9 @@ def build(out):
         "learning/entry.js", "learning/app.js", "learning/model.js", "learning/ui.css",
         *(f"learning/data/{key}.json" for key in ("nodes", "contents", "questions", "tasks")),
     }
-    for name in sorted(assets | learning_files | {"index.html", "library.html", "styles/site.css", "scripts/app.js"}):
+    library_files = {f"file-library/{name}" for name in ("app.js", "api.js", "config.js", "style.css")}
+    pages = {"index.html", "workbench.html", "library.html", "styles/site.css", "scripts/app.js"}
+    for name in sorted(assets | learning_files | library_files | pages):
         src = ROOT / name
         require(src.resolve().is_relative_to(ROOT), f"资源超出项目目录：{name}")
         target = out / name

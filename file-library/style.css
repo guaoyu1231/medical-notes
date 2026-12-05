@@ -1,0 +1,69 @@
+:root {
+  color-scheme: light;
+  --ink:#1e332b; --muted:#51635b; --green:#156047; --line:#e0e8e3;
+  --paper:#fff; --light:#f6f8f7; --selected:#e8f2eb;
+  font:16px/1.5 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+  color:var(--ink);background:var(--light);
+}
+* {box-sizing:border-box}
+body {margin:0}
+[hidden] {display:none!important}
+h1,h2,p {margin:0}
+a {color:var(--green);text-underline-offset:.23em}
+button,input,select {font:inherit;color:inherit}
+button,select,input {border:1px solid #c7d6ce;border-radius:7px;background:white;padding:8px 12px;min-height:42px}
+button {cursor:pointer}
+button:hover {background:var(--selected)}
+button:disabled {opacity:.6;cursor:default}
+:focus-visible {outline:2px solid #147355;outline-offset:2px}
+.skip {position:absolute;left:12px;top:-100px;z-index:2;background:white;padding:8px}
+.skip:focus {top:8px}
+.primary {color:white;background:var(--green);border-color:var(--green);font-weight:650}
+.primary:hover {background:#174e3d}
+.top {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:69px;padding:10px max(20px,calc((100vw - 1280px)/2));background:white;border-bottom:1px solid var(--line)}
+.brand {display:inline-flex;align-items:center;gap:10px;color:var(--ink);font-size:1.13rem;font-weight:700;text-decoration:none;white-space:nowrap}
+.owner-actions {display:flex;gap:8px}
+.layout {display:grid;grid-template-columns:208px minmax(0,1fr);gap:clamp(24px,4vw,66px);max-width:1320px;margin:auto;padding:40px 20px}
+.category-head {display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.category-head h2 {font-size:.91rem;color:var(--muted)}
+.category-head button {border:0;background:none;font-size:.82rem;padding:3px 6px;color:var(--green)}
+#categories {display:grid;gap:4px}
+#categories button {text-align:left;border-color:transparent;background:transparent;overflow-wrap:anywhere}
+#categories button:hover,#categories [aria-current] {background:var(--selected);color:var(--green)}
+#categories [aria-current] {font-weight:650}
+.list-head {display:flex;align-items:baseline;gap:14px;padding-bottom:18px}
+.list-head h1 {font-size:clamp(1.65rem,3vw,2.3rem);overflow-wrap:anywhere}
+#count,.hint {color:var(--muted);font-size:.86rem}
+#notice:not(:empty) {margin-bottom:12px;color:var(--green)}
+#files {background:white;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.file-row {display:grid;grid-template-columns:minmax(0,1fr) 4.2rem 7rem minmax(5rem,auto);gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+.file-row:last-child {border:0}
+.file-row a {font-weight:600;overflow-wrap:anywhere}
+.file-row small,.file-row time {color:var(--muted);font-size:.84rem}
+.file-row time {font-variant-numeric:tabular-nums}
+.file-row button {font-size:.83rem}
+.file-row.header {background:#f0f4f1;font-size:.86rem;color:var(--muted);padding-block:9px}
+.empty {min-height:195px;padding:26px 18px;display:grid;align-content:center;justify-items:center;gap:10px;text-align:center;color:var(--muted)}
+dialog {width:min(460px,calc(100% - 24px));max-height:90dvh;border:1px solid var(--line);border-radius:12px;padding:22px;color:var(--ink);box-shadow:0 15px 50px #19382a30}
+dialog::backdrop {background:#1d302761}
+dialog header {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+dialog h2 {font-size:1.25rem}
+form {display:grid;gap:12px}
+form label,.field {display:grid;gap:5px;font-weight:600}
+form input,form select {min-width:0;width:100%;font-weight:400}
+form button {justify-self:end}
+#form-status:not(:empty) {margin-top:12px;color:#8a372b;overflow-wrap:anywhere}
+@media(max-width:700px) {
+  .top {padding-inline:12px}
+  .layout {grid-template-columns:1fr;gap:25px;padding:18px 12px}
+  .category-head {margin-bottom:3px}
+  #categories {display:flex;gap:6px;flex-wrap:wrap}
+  #categories button {padding-inline:9px;border-color:var(--line);background:white}
+  #categories [aria-current] {background:var(--selected)}
+  .list-head {padding-bottom:12px}
+  .file-row.header {display:none}
+  .file-row {grid-template-columns:auto 1fr auto;row-gap:2px;padding:12px}
+  .file-row a {grid-column:1 / -1;min-height:28px}
+  .file-row button {grid-column:3}
+  button,input,select {min-height:44px}
+}
