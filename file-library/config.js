@@ -1,3 +1,3 @@
-// Replace with the project URL and its publishable key (sb_publishable_…).
-export const projectUrl = "";
-export const publishableKey = "";
+// Public browser configuration. Owner access is enforced in Supabase.
+export const projectUrl = "https://qtseuwknfattysyfqpgm.supabase.co";
+export const publishableKey = "sb_publishable_sSWqrygajotL3cTmNJkNTQ_4GdAo_Fx";

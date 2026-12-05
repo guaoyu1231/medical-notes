@@ -6,6 +6,8 @@ create table if not exists private.file_library_admin (
   user_id uuid not null references auth.users(id) on delete cascade
 );
 
+alter table private.file_library_admin enable row level security;
+
 create or replace function public.is_file_admin()
 returns boolean
 language sql stable security definer
