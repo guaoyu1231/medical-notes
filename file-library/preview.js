@@ -19,8 +19,62 @@ function encode(element) {
   });
 }
 
+async function wordText(file) {
+  const zip = new DataView(await file.arrayBuffer());
+  let end = zip.byteLength - 22;
+  const firstPossibleEnd = Math.max(0, end - 65535);
+  while (end >= firstPossibleEnd && (
+    zip.getUint32(end,true) !== 0x06054b50 || end + 22 + zip.getUint16(end+20,true) !== zip.byteLength
+  )) end--;
+  if (end < firstPossibleEnd || end < 0) throw Error("无法读取 DOCX。");
+
+  const decoder = new TextDecoder();
+  let entry = zip.getUint32(end+16,true);
+  for (let i=0; i<zip.getUint16(end+10,true); i++) {
+    if (entry + 46 > end || zip.getUint32(entry,true) !== 0x02014b50) break;
+    const size = zip.getUint16(entry+28,true);
+    const name = decoder.decode(new Uint8Array(zip.buffer,entry+46,size));
+    if (name === "word/document.xml") {
+      const method = zip.getUint16(entry+10,true), length = zip.getUint32(entry+20,true);
+      const expanded = zip.getUint32(entry+24,true), offset = zip.getUint32(entry+42,true);
+      if (expanded > 20_000_000 || offset + 30 > entry || zip.getUint32(offset,true) !== 0x04034b50) break;
+      const start = offset + 30 + zip.getUint16(offset+26,true) + zip.getUint16(offset+28,true);
+      if (start + length > entry) break;
+      const bytes = new Uint8Array(zip.buffer,start,length);
+      if (![0,8].includes(method)) break;
+      let xml;
+      if (method === 0) xml = decoder.decode(bytes);
+      if (method === 8) {
+        const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+        let count = 0;
+        xml = "";
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            count += value.byteLength;
+            if (count > 20_000_000) throw Error("DOCX 内容过大。");
+            xml += decoder.decode(value,{stream:true});
+          }
+          xml += decoder.decode();
+        } finally { await reader.cancel(); }
+      }
+      const doc = new DOMParser().parseFromString(xml,"application/xml");
+      if (doc.querySelector("parsererror")) break;
+      const ns = doc.documentElement.namespaceURI;
+      const paragraphs = [...doc.getElementsByTagNameNS(ns,"p")].map(p =>
+        [...p.getElementsByTagNameNS(ns,"t")].map(t=>t.textContent).join("")
+      );
+      if (paragraphs.some(text=>text.trim())) return paragraphs.join("\n");
+      throw Error("DOCX 没有可提取的文字，请附 PDF。");
+    }
+    entry += 46 + size + zip.getUint16(entry+30,true) + zip.getUint16(entry+32,true);
+  }
+  throw Error("无法读取 DOCX。");
+}
+
 export function supportsPreview(ext) {
-  return ext === "pdf" || imageTypes.has(ext) || textTypes.has(ext);
+  return ext === "pdf" || ext === "docx" || imageTypes.has(ext) || textTypes.has(ext);
 }
 
 export async function* previewPages(file, ext) {
@@ -62,8 +116,8 @@ export async function* previewPages(file, ext) {
     return;
   }
 
-  if (!textTypes.has(ext)) throw Error("这个格式需要附上一份 PDF 预览。");
-  const source = await file.text();
+  if (ext !== "docx" && !textTypes.has(ext)) throw Error("这个格式需要附上一份 PDF 预览。");
+  const source = ext === "docx" ? await wordText(file) : await file.text();
   const image = canvas(1200,1500), ctx = image.getContext("2d");
   const reset = () => {
     ctx.fillStyle = "#fff";

@@ -41,17 +41,26 @@
     <form id="upload-form" hidden>
       <label>文件<input type="file" name="file" required></label>
       <p class="hint">PDF、Office 文档、常见图片或纯文本。单文件上限 25 MB。</p>
-      <div class="field"><label for="upload-category">分类</label><select id="upload-category" name="category" required></select></div>
+      <div class="field">
+        <div class="field-heading">
+          <label for="upload-category">分类</label>
+          <button type="button" id="upload-new-category">新建分类</button>
+        </div>
+        <select id="upload-category" name="category" required></select>
+      </div>
       <div id="preview-source" hidden>
-        <label>供访客查看的 PDF<input type="file" name="preview" accept=".pdf,application/pdf"></label>
-        <p class="hint">Office 文件可以附一份 PDF。未附 PDF 时，访客只看到文件资料。</p>
+        <label>访客预览 PDF（可选）<input type="file" name="preview" accept=".pdf,application/pdf"></label>
+        <p class="hint">DOCX 可自动生成文字预览。附 PDF 可保留原排版，也可为 PPT 和 Excel 提供预览。</p>
       </div>
       <p class="hint">访客只能在线查看预览。仅管理员可以下载原件。</p>
       <button class="primary">确认上传</button>
     </form>
     <form id="category-form" hidden>
       <label>分类名称<input name="name" maxlength="40" required></label>
-      <button class="primary">创建分类</button>
+      <div class="form-actions">
+        <button type="button" id="back-upload" hidden>返回上传</button>
+        <button class="primary">创建分类</button>
+      </div>
     </form>
     <form id="move-form" hidden>
       <p id="move-filename"></p>
@@ -59,20 +68,21 @@
       <button class="primary">保存分类</button>
     </form>
     <form id="preview-form" hidden>
+      <button type="button" id="preview-from-original" hidden>用原件生成预览</button>
       <label>新增 PDF 预览<input type="file" name="preview" accept=".pdf,application/pdf" required></label>
       <button class="primary">生成预览</button>
+    </form>
+    <form id="delete-form" hidden>
+      <p id="delete-name"></p>
+      <p class="hint">确认后会删除原件和在线预览，无法恢复。</p>
+      <button class="danger">确认删除</button>
     </form>
     <p id="form-status" role="status"></p>
   </dialog>
   <dialog id="preview-dialog" aria-labelledby="preview-title">
     <header><h2 id="preview-title"></h2><button type="button" id="close-preview">关闭</button></header>
-    <div class="preview-controls">
-      <button type="button" id="previous-page">上一页</button>
-      <p id="page-counter"></p>
-      <button type="button" id="next-page">下一页</button>
-    </div>
     <p id="preview-status" role="status"></p>
-    <img id="preview-image" alt="" hidden>
+    <div id="preview-pages"></div>
   </dialog>
   <noscript>启用 JavaScript 后即可浏览文件。</noscript>
 </body>

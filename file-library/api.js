@@ -104,7 +104,12 @@ async function rows(path) {
 
 export const listCategories = () => rows("file_categories?select=id,name&order=created_at,id");
 export const listFiles = () => rows("study_files?select=object_key,original_name,category_id,uploaded_at,preview_count&order=uploaded_at.desc,object_key");
-export const addCategory = name => ownerRequest("/rest/v1/file_categories", { method:"POST", data:{ name } });
+export async function addCategory(name) {
+  const [category] = await ownerRequest("/rest/v1/file_categories?select=id,name", {
+    method:"POST", data:{ name }, extraHeaders:{ Prefer:"return=representation" }
+  });
+  return category;
+}
 export const moveFile = (key, categoryId) => ownerRequest("/rest/v1/study_files?object_key=eq." + encodeURIComponent(key), {
   method:"PATCH", data:{ category_id:categoryId }
 });
@@ -142,6 +147,21 @@ export async function downloadLink(file) {
   const url = await signedLink("study-files",file.object_key,true);
   url.searchParams.set("download",file.original_name);
   return url.href;
+}
+
+export async function readOriginal(file) {
+  const url = await signedLink("study-files",file.object_key,true);
+  const response = await fetch(url,{cache:"no-store"});
+  if (!response.ok) throw Error("读取原件失败。");
+  return response.blob();
+}
+
+export async function deleteFile(file) {
+  const previews = Array.from({length:100},(_,i)=>file.object_key+"/"+(i+1)+".webp");
+  for (const [bucket,prefixes] of [["study-previews",previews],["study-files",[file.object_key]]]) {
+    await ownerRequest("/storage/v1/object/"+bucket,{method:"DELETE",data:{prefixes}});
+  }
+  await ownerRequest("/rest/v1/study_files?object_key=eq."+encodeURIComponent(file.object_key),{method:"DELETE"});
 }
 
 export const previewLink = async (file,page) => (await signedLink("study-previews",file.object_key+"/"+page+".webp")).href;

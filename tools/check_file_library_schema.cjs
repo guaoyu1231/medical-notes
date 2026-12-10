@@ -20,7 +20,7 @@ async function check() {
     alter table storage.objects enable row level security;
     grant usage on schema storage to anon,authenticated;
     grant select on storage.objects to anon,authenticated;
-    grant insert on storage.objects to authenticated;
+    grant insert,delete on storage.objects to authenticated;
   `);
   await db.exec(fs.readFileSync("file-library/schema.sql", "utf8"));
   const id = "86dd00e2-e494-4f97-9db3-45d20555c9fa";
@@ -63,6 +63,11 @@ async function check() {
   await db.exec("set role authenticated; select set_config('request.jwt.claim.sub','',false)");
   const rows = await db.query(`update study_files set category_id='${categoryId}' returning *`);
   assert.equal(rows.rows.length, 0);
+  assert.equal((await db.query("delete from study_files returning *")).rows.length,0);
+  assert.equal((await db.query("delete from storage.objects returning *")).rows.length,0);
+  await db.exec(`select set_config('request.jwt.claim.sub','${id}',false)`);
+  assert.equal((await db.query("delete from storage.objects returning *")).rows.length,2);
+  assert.equal((await db.query("delete from study_files returning *")).rows.length,1);
   await db.close();
   console.log("PASS PostgreSQL schema, owner-only writes, unpublished storage, private originals and public preview policy, and idempotent publication.");
 }

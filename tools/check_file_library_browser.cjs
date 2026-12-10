@@ -48,7 +48,17 @@ async function mock(route) {
   if (!owner) return json({ code:"42501" },403);
   if (resource === "file_categories") {
     categories.push({id:String(categories.length+1),name:req.postDataJSON().name});
-    return json({},201);
+    return json([categories.at(-1)],201);
+  }
+  if (url.pathname.startsWith("/storage/v1/object/") && method === "DELETE") {
+    const collection = resource === "study-previews" ? previews : objects;
+    for (const key of req.postDataJSON().prefixes) collection.delete(key);
+    return json([]);
+  }
+  if (resource === "study_files" && method === "DELETE") {
+    const index = files.findIndex(f=>f.object_key===url.searchParams.get("object_key").slice(3));
+    if (index >= 0) files.splice(index,1);
+    return json({});
   }
   if (resource === "study_files") {
     files.find(f=>f.object_key===url.searchParams.get("object_key").slice(3)).category_id = req.postDataJSON().category_id;
@@ -121,7 +131,7 @@ async function check(browser,url) {
   await upload.getByLabel("文件",{exact:true}).setInputFiles({ name:"糖尿病笔记.txt", mimeType:"text/plain", buffer:Buffer.from(("测试预览\n").repeat(41)) });
   await upload.getByLabel("分类",{exact:true}).selectOption("1");
   await upload.getByRole("button",{name:"确认上传"}).click();
-  await desktop.getByText(/已保留所选文件/).waitFor();
+  await desktop.getByText(/所选文件和分类已保留/).waitFor();
   assert.equal(await upload.getByLabel("分类",{exact:true}).inputValue(),"1");
   assert.match(await upload.getByLabel("文件",{exact:true}).inputValue(),/糖尿病笔记\.txt$/);
   await upload.getByRole("button",{name:"确认上传"}).click();
@@ -148,10 +158,11 @@ async function check(browser,url) {
   assert.equal(await mobile.getByRole("button",{name:"改分类"}).count(),0);
   await mobile.getByText("糖尿病笔记.txt",{exact:true}).waitFor();
   assert.equal(await mobile.getByRole("button",{name:"下载原件"}).count(),0);
-  await mobile.getByRole("button",{name:"查看",exact:true}).click();
-  await mobile.locator("#preview-image").waitFor();
-  assert.match(await mobile.locator("#preview-image").getAttribute("src"),/\/study-previews\//);
-  await mobile.getByRole("button",{name:"下一页"}).click();
+  await mobile.getByRole("link",{name:"打开",exact:true}).click();
+  assert.match(mobile.url(),/#view\//);
+  const firstPage = mobile.getByAltText("糖尿病笔记.txt，第 1 页");
+  await firstPage.waitFor();
+  assert.match(await firstPage.getAttribute("src"),/\/study-previews\//);
   await mobile.getByAltText("糖尿病笔记.txt，第 2 页").waitFor();
   await mobile.locator("#close-preview").click();
   await mobile.locator("#upload").click();
@@ -163,9 +174,13 @@ async function check(browser,url) {
   await mobile.getByLabel("密码",{exact:true}).fill("test-sign-in");
   await mobile.getByRole("button",{name:"登录",exact:true}).click();
   const mobileUpload=mobile.locator("#upload-form");
-  await mobileUpload.getByLabel("文件",{exact:true}).setInputFiles({ name:"妇科学笔记.docx", mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer:Buffer.from("PK") });
-  await mobileUpload.getByLabel("供访客查看的 PDF",{exact:true}).setInputFiles({name:"预览.pdf",mimeType:"application/pdf",buffer:smallPdf()});
-  await mobileUpload.getByLabel("分类",{exact:true}).selectOption("2");
+  await mobileUpload.getByLabel("文件",{exact:true}).setInputFiles({ name:"妇科学笔记.docx", mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer:Buffer.from("UEsDBBQAAAAIALhail37dM31jgAAAKoAAAARAAAAd29yZC9kb2N1bWVudC54bWyzKbdKyU8uzU3NK1GoyM3JK7Yqt1XKKCkpsNLXL07OSM1NLNbLL0jNA8ql5RflJpYAuUXp+uX5RSkFRfnJqcXFmXnpuTn6RgYGZvq5iZl5SnY25VZJ+SmVILoARBSBiBK7Z1u7X6yf+nTOiue79j9du+zJzgXP10x5sW6DjT5IFkQWgckCMAkxQR/hOjsAUEsDBBQAAAAIALhail10JJxTuwAAAD4BAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbJWQuQ7CMAyGX6XKiqgRAwNquwArMPACVuq2EbkUuxxvT8o1sDHa//FZrk73SFzcnPVcq0EkrgFYD+SQyxDJZ6ULyaHkMfUQUZ+xJ1guFivQwQt5mcvUoZpqSx2OVordLa/ZBF+rRJZVsXkZJ1atMEZrNErW4eLbH8r8TShz8unhwUSeZYOCpjpcKCXTUnHEJHt0uQ6uIbXQBj26jCgn41+80HVG0zc/tcUUNDEb3ztbfhWHxn/ugOfbmgdQSwMEFAAAAAgAuFqKXWF7L0OJAAAA8gAAAAsAAABfcmVscy8ucmVsc43POw4CIRAG4KsQDrCzWlgYoLLZ1ngBAsMjLo8MGPX2UlisxsJy5p98f0accdU9ltxCrI090pqb5KH3egRoJmDSbSoV80hcoaT7GMlD1eaqPcJ+ng9AW4MrsTXZYiWnxe44uzwr/mMX56LBUzG3hLn/qPi6GLImj13yeyEL9r2eBstBCfh4Ub0AUEsBAhQAFAAAAAgAuFqKXft0zfWOAAAAqgAAABEAAAAAAAAAAAAAAIABAAAAAHdvcmQvZG9jdW1lbnQueG1sUEsBAhQAFAAAAAgAuFqKXXQknFO7AAAAPgEAABMAAAAAAAAAAAAAAIABvQAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAAUAAAACAC4WopdYXsvQ4kAAADyAAAACwAAAAAAAAAAAAAAgAGpAQAAX3JlbHMvLnJlbHNQSwUGAAAAAAMAAwC5AAAAWwIAAAAA","base64") });
+  await mobileUpload.getByRole("button",{name:"新建分类",exact:true}).click();
+  await mobile.getByLabel("分类名称").fill("课件");
+  await mobile.getByRole("button",{name:"创建分类"}).click();
+  await mobile.getByText("新分类已选中，可以继续上传。").waitFor();
+  assert.match(await mobileUpload.getByLabel("文件",{exact:true}).inputValue(),/妇科学笔记\.docx$/);
+  assert.equal(await mobileUpload.getByLabel("分类",{exact:true}).inputValue(),categories.at(-1).id);
   await mobileUpload.getByRole("button",{name:"确认上传"}).click();
   await mobile.getByText("妇科学笔记.docx",{exact:true}).waitFor({timeout:25000});
   assert.equal(files.find(f=>f.original_name==="妇科学笔记.docx").preview_count,1);
@@ -176,6 +191,12 @@ async function check(browser,url) {
     await desktop.screenshot({path:process.env.LIBRARY_SCREENSHOT});
     await mobile.screenshot({path:process.env.LIBRARY_SCREENSHOT.replace(/\.png$/, "-mobile.png")});
   }
+  await mobile.getByRole("button",{name:"删除",exact:true}).click();
+  await mobile.getByRole("button",{name:"确认删除",exact:true}).click();
+  await mobile.getByText("文件已删除。").waitFor();
+  assert(!files.some(f=>f.original_name==="妇科学笔记.docx"));
+  assert(![...objects].some(key=>key.endsWith(".docx")));
+  assert(![...previews].some(key=>key.includes(".docx/")));
   assert.deepEqual(errorLog,[]);
   await desktop.goto(url+"#read");
   await desktop.waitForURL("**/workbench.html#read");
